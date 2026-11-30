@@ -1,0 +1,5 @@
+weather_category,total_hours,total_crashes,crashes_per_hour,injury_crashes,injury_percentage
+Dry,22294,36460,1.64,7563,20.74
+Mixed Rain and Snow,59,94,1.59,20,21.28
+Rain,3633,8233,2.27,1842,22.37
+Snow,312,744,2.38,128,17.2

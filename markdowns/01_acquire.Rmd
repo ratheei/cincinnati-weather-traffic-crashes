@@ -6,22 +6,277 @@ output:
     code_folding: show
 ---
 
+
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+
+library(tidyverse)
+library(httr)
+library(jsonlite)
+library(lubridate)
+library(rvest)
 ```
 
-## Source 1: [name] ([web scraping / API / LLM extraction])
 
-What one row is: [ ]
 
-## Source 2: [name]
+## Source 1: Cincinnati Police Department Traffic Crashes (API)
 
-What one row is: [ ]
+Source: https://data.cincinnati-oh.gov/
 
-## Source 3: [name]
+This dataset contains reported traffic crash records from the Cincinnati Police Department.
 
-What one row is: [ ]
+```{r crash-api-test}
+crash_url <- "https://data.cincinnati-oh.gov/resource/7iz8-ecuw.json"
+
+response <- GET(crash_url, query = list("$limit" = 10))
+
+stop_for_status(response)
+
+crash_test <- fromJSON(content(response, "text", encoding = "UTF-8"))
+
+glimpse(crash_test)
+```
+
+
+```{r acquire-crashes}
+crash_response <- GET(
+  crash_url,
+  query = list(
+    "$where" = "eventdate >= '2023-01-01T00:00:00' AND eventdate < '2026-01-01T00:00:00'",
+    "$limit" = "500000"
+  )
+)
+
+stop_for_status(crash_response)
+
+crashes_raw <- fromJSON(
+  content(crash_response, "text", encoding = "UTF-8")
+)
+
+dim(crashes_raw)
+
+n_distinct(crashes_raw$reportnumber)
+```
+
+
+```{r verify-crashes}
+crash_count_response <- GET(
+  crash_url,
+  query = list(
+    "$select" = "count(*)",
+    "$where" = "eventdate >= '2023-01-01T00:00:00' AND eventdate < '2026-01-01T00:00:00'"
+  )
+)
+
+stop_for_status(crash_count_response)
+
+crash_count <- fromJSON(
+  content(crash_count_response, "text", encoding = "UTF-8")
+)
+
+crash_count
+
+stopifnot(nrow(crashes_raw) == as.numeric(crash_count$count))
+
+range(crashes_raw$eventdate, na.rm = TRUE)
+
+count(crashes_raw, crashseverity, sort = TRUE)
+```
+
+
+```{r save-crashes}
+write_csv(crashes_raw, "../data/raw/cincinnati_crashes.csv")
+```
+
+
+
+## Source 2: Open-Meteo Historical Weather (API)
+
+Source: https://open-meteo.com/en/docs/historical-weather-api
+
+What one row is: One hour of historical weather conditions in Cincinnati, Ohio.
+
+```{r acquire-weather}
+weather_url <- "https://archive-api.open-meteo.com/v1/archive"
+
+weather_response <- GET(
+  weather_url,
+  query = list(
+    latitude = 39.1031,
+    longitude = -84.5120,
+    start_date = "2023-01-01",
+    end_date = "2026-01-01",
+    hourly = "temperature_2m,precipitation,rain,snowfall,relative_humidity_2m,wind_speed_10m,weather_code",
+    temperature_unit = "fahrenheit",
+    wind_speed_unit = "mph",
+    precipitation_unit = "inch",
+    timezone = "UTC"
+  )
+)
+
+stop_for_status(weather_response)
+
+weather_json <- fromJSON(
+  content(weather_response, "text", encoding = "UTF-8")
+)
+
+weather_raw <- as.data.frame(weather_json$hourly)
+
+glimpse(weather_raw)
+
+dim(weather_raw)
+```
+
+```{r save}
+range(weather_raw$time)
+
+n_distinct(weather_raw$time)
+
+colSums(is.na(weather_raw))
+
+weather_json$hourly_units
+
+stopifnot(nrow(weather_raw) == 26328)
+```
+
+```{r}
+write_csv(weather_raw, "../data/raw/cincinnati_weather.csv")
+```
+
+
+## Source 3: Time and Date - Cincinnati Sunrise and Sunset (Web Scraping)
+
+Source: https://www.timeanddate.com/sun/usa/cincinnati
+
+What one row is: One calendar day of sunrise, sunset, and daylight duration data in Cincinnati, Ohio.
+
+```{r sun-scraping-test}
+sun_url <- "https://www.timeanddate.com/sun/usa/cincinnati?month=1&year=2023"
+
+sun_page <- read_html(sun_url)
+
+sun_rows <- sun_page |>
+  html_elements("table#as-monthsun tbody tr")
+
+sun_test <- map_dfr(sun_rows, function(row) {
+  cells <- row |>
+    html_elements("th, td") |>
+    html_text2()
+
+  if (length(cells) >= 4) {
+    tibble(
+      day = cells[1],
+      sunrise = cells[2],
+      sunset = cells[3],
+      daylength = cells[4]
+    )
+  }
+})
+
+sun_test <- sun_test |>
+  filter(str_detect(day, "^[0-9]+$"))
+
+print(sun_test, n = 40)
+
+nrow(sun_test)
+```
+
+```{r}
+scrape_sun <- function(year, month) {
+
+  url <- paste0(
+    "https://www.timeanddate.com/sun/usa/cincinnati?month=",
+    month, "&year=", year
+  )
+
+  page <- read_html(url)
+
+  rows <- page |>
+    html_elements("table#as-monthsun tbody tr")
+
+  result <- map_dfr(rows, function(row) {
+    cells <- row |>
+      html_elements("th, td") |>
+      html_text2()
+
+    if (length(cells) >= 4) {
+      tibble(
+        day = cells[1],
+        sunrise = cells[2],
+        sunset = cells[3],
+        daylength = cells[4]
+      )
+    }
+  })
+
+  result <- result |>
+    filter(str_detect(day, "^[0-9]+$")) |>
+    mutate(year = year, month = month)
+
+  Sys.sleep(2)
+
+  return(result)
+}
+
+sun_raw <- tibble()
+
+for (y in 2023:2025) {
+  for (m in 1:12) {
+
+    print(paste("Scraping", y, m))
+
+    monthly_data <- scrape_sun(y, m)
+
+    sun_raw <- bind_rows(sun_raw, monthly_data)
+  }
+}
+
+dim(sun_raw)
+
+head(sun_raw)
+
+tail(sun_raw)
+```
+
+```{r}
+sun_raw |>
+  count(year)
+
+sun_dates <- make_date(
+  sun_raw$year,
+  sun_raw$month,
+  as.integer(sun_raw$day)
+)
+
+range(sun_dates)
+
+n_distinct(sun_dates)
+
+colSums(is.na(sun_raw))
+
+stopifnot(
+  nrow(sun_raw) == 1096,
+  n_distinct(sun_dates) == 1096,
+  !anyNA(sun_dates),
+  setequal(
+    sun_dates,
+    seq(as.Date("2023-01-01"),
+        as.Date("2025-12-31"),
+        by = "day")
+  )
+)
+```
+
 
 ## Save the raw data
 
 Write each source to `../data/raw/`.
+
+```{r save-raw-data}
+write_csv(crashes_raw, "../data/raw/cincinnati_crashes.csv")
+
+write_csv(weather_raw, "../data/raw/cincinnati_weather.csv")
+
+write_csv(sun_raw, "../data/raw/cincinnati_sun.csv")
+```
+

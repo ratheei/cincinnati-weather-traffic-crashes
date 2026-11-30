@@ -1,0 +1,11 @@
+rule,violations,status
+Unique crash report numbers,0,Pass
+Unique hourly keys,0,Pass
+Dates within study period,0,Pass
+Nonnegative crash counts,0,Pass
+Injury counts do not exceed total crashes,0,Pass
+Nonnegative precipitation and wind speed,0,Pass
+Humidity between 0 and 100,0,Pass
+Sunrise before sunset,0,Pass
+Complete sunrise and sunset matches,0,Pass
+Crash totals reconcile,0,Pass

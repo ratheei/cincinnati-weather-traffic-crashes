@@ -7,15 +7,143 @@ output:
 ---
 
 ```{r setup, include=FALSE}
-knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+library(tidyverse)
+library(lubridate)
 ```
 
 ## Validation rules
 
+```{r}
+crashes_final <- read_csv(
+  "../data/processed/crashes_final.csv",
+  col_types = cols(reportnumber = col_character())
+)
+
+hourly_final <- read_csv(
+  "../data/processed/hourly_final.csv"
+)
+
+dim(crashes_final)
+dim(hourly_final)
+
+glimpse(crashes_final)
+glimpse(hourly_final)
+```
+
+The final datasets are evaluated using the following validation rules:
+
+1. Each crash report must have a unique report number.
+2. Each hourly weather observation must have a unique hourly key.
+3. All observations must fall within the 2023–2025 study period.
+4. Hourly crash counts must be nonnegative.
+5. Hourly injury crash counts cannot exceed total hourly crash counts.
+6. Precipitation, rainfall, snowfall, and wind speed cannot be negative.
+7. Relative humidity must be between 0 and 100 percent.
+8. Sunrise must occur before sunset.
+9. Crash reports must have a corresponding sunrise and sunset observation.
+10. Hourly crash totals must reconcile with the crash-level dataset after accounting for unmatched weather observations.
+
+Missing weather observations resulting from daylight saving time ambiguity are documented exceptions rather than unexplained data errors.
+
 ## Validation table
 
-The rows that break each rule.
+```{r}
+validation_table <- tibble(
+  rule = c(
+    "Unique crash report numbers",
+    "Unique hourly keys",
+    "Dates within study period",
+    "Nonnegative crash counts",
+    "Injury counts do not exceed total crashes",
+    "Nonnegative precipitation and wind speed",
+    "Humidity between 0 and 100",
+    "Sunrise before sunset",
+    "Complete sunrise and sunset matches",
+    "Crash totals reconcile"
+  ),
+  
+  violations = c(
+    sum(duplicated(crashes_final$reportnumber)),
+    
+    sum(duplicated(hourly_final$hour_key)),
+    
+    sum(!crashes_final$year %in% 2023:2025) +
+      sum(!hourly_final$year %in% 2023:2025),
+    
+    sum(hourly_final$crash_count < 0 |
+          hourly_final$injury_crash_count < 0),
+    
+    sum(hourly_final$injury_crash_count >
+          hourly_final$crash_count),
+    
+    sum(hourly_final$precipitation < 0 |
+          hourly_final$rain < 0 |
+          hourly_final$snowfall < 0 |
+          hourly_final$wind_speed_10m < 0),
+    
+    sum(hourly_final$relative_humidity_2m < 0 |
+          hourly_final$relative_humidity_2m > 100),
+    
+    sum(hourly_final$sunrise_minutes >=
+          hourly_final$sunset_minutes),
+    
+    sum(is.na(crashes_final$sunrise_minutes) |
+          is.na(crashes_final$sunset_minutes)),
+    
+    abs(nrow(crashes_final) -
+          sum(hourly_final$crash_count) -
+          sum(is.na(crashes_final$weather_category)))
+  )
+) |>
+  mutate(
+    status = if_else(violations == 0, "Pass", "Fail")
+  )
 
+knitr::kable(validation_table)
+```
 ## Descriptive summaries
 
-Summary statistics, data quality checks, and exploratory charts.
+```{r}
+weather_summary <- hourly_final |>
+  group_by(weather_category) |>
+  summarize(
+    total_hours = n(),
+    total_crashes = sum(crash_count),
+    crashes_per_hour = round(mean(crash_count), 2),
+    injury_crashes = sum(injury_crash_count),
+    injury_percentage = round(
+      100 * injury_crashes / total_crashes, 2
+    ),
+    .groups = "drop"
+  )
+
+print(weather_summary, width = Inf)
+
+crashes_final |>
+  count(crashseverity, sort = TRUE)
+
+crashes_final |>
+  count(daylight_status)
+
+hourly_final |>
+  group_by(season) |>
+  summarize(
+    total_crashes = sum(crash_count),
+    crashes_per_hour = round(mean(crash_count), 2),
+    .groups = "drop"
+  )
+```
+
+## Save Validation Results
+
+```{r}
+write_csv(
+  validation_table,
+  "../data/processed/validation_results.csv"
+)
+
+write_csv(
+  weather_summary,
+  "../data/processed/weather_summary.csv"
+)
+```

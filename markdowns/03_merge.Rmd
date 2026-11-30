@@ -7,19 +7,250 @@ output:
 ---
 
 ```{r setup, include=FALSE}
-knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+library(tidyverse)
+library(lubridate)
 ```
 
 ## Keys
 
-Which columns link the sources, and how you made them match.
+The traffic crash and weather datasets are linked using `hour_key`. That represents the date and hour of each of the observations. Crash timestamps are rounded down to the nearest hour to match what the hourly weather observations have.
+
+The sunrise and sunset dataset is linked using `date`. That represents the  date of each observation. This allows us to link each crash to the corresponding sunrise, sunset, and duration of daylight.
+
+```{r}
+crashes_clean <- read_csv(
+  "../data/processed/crashes_clean.csv",
+  col_types = cols(reportnumber = col_character())
+)
+
+weather_clean <- read_csv(
+  "../data/processed/weather_clean.csv"
+)
+
+sun_clean <- read_csv(
+  "../data/processed/sun_clean.csv"
+)
+
+dim(crashes_clean)
+dim(weather_clean)
+dim(sun_clean)
+
+class(crashes_clean$hour_key)
+class(weather_clean$hour_key)
+
+class(crashes_clean$date)
+class(sun_clean$date)
+```
 
 ## Join
 
+```{r}
+crashes_weather <- crashes_clean |>
+  left_join(
+    weather_clean |> select(-date, -hour),
+    by = "hour_key",
+    relationship = "many-to-one"
+  )
+
+crashes_final <- crashes_weather |>
+  left_join(
+    sun_clean,
+    by = "date",
+    relationship = "many-to-one"
+  )
+
+dim(crashes_clean)
+dim(crashes_weather)
+dim(crashes_final)
+```
+
+```{r}
+crashes_final <- crashes_final |>
+  mutate(
+    crash_minutes = hour(eventdate) * 60 +
+      minute(eventdate),
+
+    daylight_status = case_when(
+      crash_minutes < sunrise_minutes ~ "Before Sunrise",
+      crash_minutes >= sunset_minutes ~ "After Sunset",
+      TRUE ~ "Daylight"
+    ),
+
+    season = case_when(
+      month %in% c(12, 1, 2) ~ "Winter",
+      month %in% c(3, 4, 5) ~ "Spring",
+      month %in% c(6, 7, 8) ~ "Summer",
+      TRUE ~ "Fall"
+    ),
+
+    injury_crash = if_else(
+      crashseverity == "Property Damage Only",
+      "Property Damage Only",
+      "Injury or Possible Injury"
+    ),
+
+    reported_weather = weather
+  ) |>
+  select(-weather)
+
+count(crashes_final, daylight_status)
+count(crashes_final, season)
+count(crashes_final, injury_crash)
+
+dim(crashes_final)
+```
+
+```{r}
+hourly_crash_counts <- crashes_final |>
+  group_by(hour_key) |>
+  summarize(
+    crash_count = n(),
+    injury_crash_count = sum(
+      injury_crash == "Injury or Possible Injury"
+    ),
+    .groups = "drop"
+  )
+
+hourly_final <- weather_clean |>
+  left_join(
+    hourly_crash_counts,
+    by = "hour_key"
+  ) |>
+  left_join(
+    sun_clean,
+    by = "date"
+  ) |>
+  mutate(
+    crash_count = replace_na(crash_count, 0),
+    injury_crash_count = replace_na(injury_crash_count, 0),
+    year = year(date),
+    month = month(date),
+    weekday = wday(date, label = TRUE),
+    season = case_when(
+      month %in% c(12, 1, 2) ~ "Winter",
+      month %in% c(3, 4, 5) ~ "Spring",
+      month %in% c(6, 7, 8) ~ "Summer",
+      TRUE ~ "Fall"
+    )
+  )
+
+dim(hourly_final)
+
+sum(hourly_final$crash_count)
+
+sum(hourly_final$crash_count == 0)
+
+summary(hourly_final$crash_count)
+```
+
+```{r}
+classify_weather <- function(rain, snowfall, precipitation) {
+  case_when(
+    is.na(precipitation) ~ NA_character_,
+    rain > 0 & snowfall > 0 ~ "Mixed Rain and Snow",
+    snowfall > 0 ~ "Snow",
+    rain > 0 ~ "Rain",
+    precipitation > 0 ~ "Other Precipitation",
+    TRUE ~ "Dry"
+  )
+}
+
+crashes_final <- crashes_final |>
+  mutate(
+    weather_category = classify_weather(
+      rain, snowfall, precipitation
+    )
+  )
+
+hourly_final <- hourly_final |>
+  mutate(
+    weather_category = classify_weather(
+      rain, snowfall, precipitation
+    )
+  )
+
+count(crashes_final, weather_category)
+
+hourly_final |>
+  group_by(weather_category) |>
+  summarize(
+    total_hours = n(),
+    total_crashes = sum(crash_count),
+    crashes_per_hour = round(mean(crash_count), 3),
+    .groups = "drop"
+  )
+```
+
+
 ## Check the join
 
-Rows before and after each join, and the rows that did not match.
+```{r}
+colSums(is.na(crashes_final))
+colSums(is.na(hourly_final))
+
+nrow(anti_join(
+  crashes_clean, weather_clean,
+  by = "hour_key"
+))
+
+nrow(anti_join(
+  crashes_clean, sun_clean,
+  by = "date"
+))
+
+sum(duplicated(crashes_final$reportnumber))
+sum(duplicated(hourly_final$hour_key))
+```
+
+```{r}
+library(httr)
+library(jsonlite)
+
+timezone_test <- GET(
+  "https://archive-api.open-meteo.com/v1/archive",
+  query = list(
+    latitude = 39.1031,
+    longitude = -84.5120,
+    start_date = "2024-07-01",
+    end_date = "2024-07-02",
+    hourly = "temperature_2m",
+    temperature_unit = "fahrenheit",
+    timezone = "UTC"
+  )
+)
+
+stop_for_status(timezone_test)
+
+timezone_json <- fromJSON(
+  content(timezone_test, "text", encoding = "UTF-8")
+)
+
+timezone_data <- as.data.frame(timezone_json$hourly)
+
+print(head(timezone_data, 12))
+
+weather_clean |>
+  filter(date == as.Date("2024-07-01")) |>
+  select(hour_key, temperature_2m) |>
+  head(6)
+```
 
 ## Save the final dataset
 
-Write to `../data/processed/`.
+```{r}
+write_csv(
+  crashes_final,
+  "../data/processed/crashes_final.csv"
+)
+
+write_csv(
+  hourly_final,
+  "../data/processed/hourly_final.csv"
+)
+
+stopifnot(
+  sum(hourly_final$crash_count) +
+    sum(is.na(crashes_final$weather_category)) ==
+    nrow(crashes_final)
+)
+```

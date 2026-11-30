@@ -8,16 +8,240 @@ output:
 
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+
+library(tidyverse)
+library(lubridate)
 ```
+
+
 
 ## Read the raw data
 
 Read from `../data/raw/`.
 
-## Clean each source
+```{r read-data}
+crashes_raw <- read_csv(
+  "../data/raw/cincinnati_crashes.csv",
+  col_types = cols(.default = col_character())
+)
 
-Types, formats, missing values, duplicates.
+weather_raw <- read_csv(
+  "../data/raw/cincinnati_weather.csv"
+)
 
-## Save the cleaned data
+sun_raw <- read_csv(
+  "../data/raw/cincinnati_sun.csv"
+)
 
-Write to `../data/processed/`.
+dim(crashes_raw)
+dim(weather_raw)
+dim(sun_raw)
+```
+
+```{r}
+# Check missing values
+colSums(is.na(crashes_raw))
+
+# Check exact duplicate rows
+sum(duplicated(crashes_raw))
+
+# Examine repeated report numbers
+crashes_raw |>
+  count(reportnumber, sort = TRUE) |>
+  head(10)
+
+# Check whether crash-level information is consistent
+crashes_raw |>
+  group_by(reportnumber) |>
+  summarize(
+    unique_dates = n_distinct(eventdate),
+    unique_severities = n_distinct(crashseverity)
+  ) |>
+  summarize(
+    conflicting_dates = sum(unique_dates > 1),
+    conflicting_severities = sum(unique_severities > 1)
+  )
+```
+
+```{r}
+crash_fields <- c(
+  "eventdate",
+  "latitude",
+  "longitude",
+  "crashlocation",
+  "roadcontour",
+  "roadconditionsprimary",
+  "mannerofcrash",
+  "weather",
+  "roadsurface",
+  "lightconditionsprimary",
+  "address",
+  "snaneighborhood",
+  "crashseverity"
+)
+
+crashes_raw |>
+  group_by(reportnumber) |>
+  summarize(
+    across(all_of(crash_fields), n_distinct),
+    .groups = "drop"
+  ) |>
+  summarize(
+    across(all_of(crash_fields), ~sum(.x > 1))
+  ) |>
+  pivot_longer(
+    everything(),
+    names_to = "variable",
+    values_to = "conflicting_reports"
+  ) |>
+  print(n = Inf)
+```
+
+```{r}
+crashes_clean <- crashes_raw |>
+  select(reportnumber, all_of(crash_fields)) |>
+  distinct() |>
+  mutate(
+    eventdate = ymd_hms(eventdate, tz = "UTC"),
+    latitude = as.numeric(latitude),
+    longitude = as.numeric(longitude),
+    date = as.Date(eventdate),
+    hour = hour(eventdate),
+    month = month(eventdate),
+    year = year(eventdate),
+    weekday = wday(eventdate, label = TRUE),
+    hour_key = floor_date(eventdate, "hour")
+  )
+
+dim(crashes_clean)
+
+sum(duplicated(crashes_clean$reportnumber))
+
+colSums(is.na(crashes_clean))
+
+crashes_clean |>
+  count(crashseverity, sort = TRUE)
+```
+
+```{r}
+weather_clean <- weather_raw |>
+  mutate(
+    time = as.POSIXct(time, format = "%Y-%m-%dT%H:%M",
+                     tz = "UTC")
+  ) |>
+  arrange(time) |>
+  mutate(
+    hour_key = ymd_hms(
+      format(time, tz = "America/New_York",
+             format = "%Y-%m-%d %H:%M:%S"),
+      tz = "UTC"
+    ),
+    date = as.Date(hour_key),
+    hour = hour(hour_key)
+  ) |>
+  filter(
+    date >= as.Date("2023-01-01"),
+    date <= as.Date("2025-12-31")
+  ) |>
+  select(-time) |>
+  relocate(hour_key, date, hour)
+
+dim(weather_clean)
+
+colSums(is.na(weather_clean))
+
+sum(duplicated(weather_clean$hour_key))
+
+weather_clean |>
+  count(hour_key) |>
+  filter(n > 1)
+
+weather_clean |>
+  filter(date == as.Date("2024-07-01")) |>
+  select(hour_key, temperature_2m) |>
+  head(6)
+```
+
+```{r}
+ambiguous_hours <- weather_clean |>
+  count(hour_key) |>
+  filter(n > 1)
+
+weather_clean <- weather_clean |>
+  anti_join(ambiguous_hours, by = "hour_key")
+
+dim(weather_clean)
+
+sum(duplicated(weather_clean$hour_key))
+
+colSums(is.na(weather_clean))
+
+crashes_clean |>
+  anti_join(weather_clean, by = "hour_key") |>
+  count(hour_key)
+```
+
+```{r}
+sun_clean <- sun_raw |>
+  mutate(
+    date = make_date(year, month, day),
+
+    sunrise = str_extract(
+      sunrise, "\\d{1,2}:\\d{2}\\s*[ap]m"
+    ),
+
+    sunset = str_extract(
+      sunset, "\\d{1,2}:\\d{2}\\s*[ap]m"
+    ),
+
+    sunrise_time = parse_date_time(
+      sunrise, "I:M p", tz = "UTC"
+    ),
+
+    sunset_time = parse_date_time(
+      sunset, "I:M p", tz = "UTC"
+    ),
+
+    sunrise_minutes = hour(sunrise_time) * 60 +
+      minute(sunrise_time),
+
+    sunset_minutes = hour(sunset_time) * 60 +
+      minute(sunset_time),
+
+    daylight_hours = period_to_seconds(
+      hms(as.character(daylength))
+    ) / 3600
+  ) |>
+  select(
+    date, sunrise, sunset,
+    sunrise_minutes, sunset_minutes,
+    daylight_hours
+  )
+
+dim(sun_clean)
+
+colSums(is.na(sun_clean))
+
+sum(duplicated(sun_clean$date))
+
+head(sun_clean)
+
+summary(sun_clean)
+```
+
+```{r}
+write_csv(
+  crashes_clean,
+  "../data/processed/crashes_clean.csv"
+)
+
+write_csv(
+  weather_clean,
+  "../data/processed/weather_clean.csv"
+)
+
+write_csv(
+  sun_clean,
+  "../data/processed/sun_clean.csv"
+)
+```

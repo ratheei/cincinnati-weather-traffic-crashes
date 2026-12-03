@@ -1,0 +1,109 @@
+---
+title: "weather_crash_frequency"
+author: "Ty Lundgren"
+date: "2026-12-01"
+output: html_document
+---
+
+```{r setup, message=FALSE}
+library(tidyverse)
+
+hourly <- read_csv("C:/Users/TLundgren/OneDrive/Desktop/Business_Intelligence/ISA 401/Business_IntelligenceISA 401weather_analysis/hourly_final (1).csv")
+
+glimpse(hourly)
+```
+
+## Crashes per hour by weather condition
+
+```{r weather-table}
+weather_table <- hourly |>
+  group_by(weather_category) |>
+  summarise(hours = n(),
+            crashes = sum(crash_count),
+            crashes_per_hour = round(mean(crash_count), 2)) |>
+  arrange(desc(crashes_per_hour))
+
+weather_table
+```
+
+```{r weather-chart}
+ggplot(weather_table,
+       aes(x = reorder(weather_category, -crashes_per_hour),
+           y = crashes_per_hour)) +
+  geom_col(fill = "#C3142D") +
+  geom_text(aes(label = crashes_per_hour), vjust = -0.5) +
+  labs(title = "Rain and snow hours see about 40% more crashes than dry hours",
+       subtitle = "Mixed rain/snow has only 59 hours, so treat it cautiously",
+       x = "Weather condition",
+       y = "Average crashes per hour") +
+  theme_minimal()
+```
+
+## Rain vs dry by time of day
+
+```{r time-of-day}
+time_table <- hourly |>
+  filter(weather_category %in% c("Dry", "Rain")) |>
+  mutate(time_block = case_when(
+    hour <= 5  ~ "1 Overnight (12-5 AM)",
+    hour <= 9  ~ "2 Morning rush (6-9 AM)",
+    hour <= 14 ~ "3 Midday (10 AM-2 PM)",
+    hour <= 18 ~ "4 Afternoon rush (3-6 PM)",
+    TRUE       ~ "5 Evening (7-11 PM)"
+  )) |>
+  group_by(time_block, weather_category) |>
+  summarise(crashes_per_hour = round(mean(crash_count), 2),
+            .groups = "drop")
+
+time_table
+```
+
+```{r time-chart}
+ggplot(time_table,
+       aes(x = time_block, y = crashes_per_hour, fill = weather_category)) +
+  geom_col(position = "dodge") +
+  geom_text(aes(label = crashes_per_hour),
+            position = position_dodge(width = 0.9), vjust = -0.5) +
+  scale_fill_manual(values = c("Dry" = "#585E60", "Rain" = "#C3142D")) +
+  labs(title = "Rain raises crashes in every part of the day",
+       subtitle = "Snow and mixed rain/snow excluded: too few hours",
+       x = "Time of day",
+       y = "Average crashes per hour",
+       fill = "Weather") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 20, hjust = 1))
+```
+
+## Crashes per hour by month
+
+```{r month}
+month_table <- hourly |>
+  group_by(month) |>
+  summarise(crashes_per_hour = round(mean(crash_count), 2))
+
+ggplot(month_table, aes(x = month, y = crashes_per_hour)) +
+  geom_line(color = "#C3142D", linewidth = 1) +
+  geom_point(color = "#C3142D", size = 2) +
+  scale_x_continuous(breaks = 1:12, labels = month.abb) +
+  scale_y_continuous(limits = c(0, 2.2)) +
+  labs(title = "Crash rates peak in the fall and dip in February",
+       subtitle = "Average crashes per hour range from 1.56 in February to 1.88 in October",
+       x = "Month",
+       y = "Average crashes per hour") +
+  theme_minimal()
+```
+
+## Crashes per hour by temperature
+
+```{r temperature}
+temp_table <- hourly |>
+  mutate(temp_range = cut(temperature_2m,
+                          breaks = seq(-10, 100, by = 10))) |>
+  group_by(temp_range) |>
+  summarise(hours = n(),
+            crashes_per_hour = round(mean(crash_count), 2))
+
+temp_table
+```
+
+

@@ -1,22 +1,23 @@
 # Rain or Shine: Weather and Traffic Accidents in Cincinnati
 
-ISA 401 Final Project, Fall 2026, Team [number], Section [A or B]
+ISA 401 Final Project, Fall 2026, Team 24, Section A
+
 
 ## Submission
 
 | Item | Link |
 |---|---|
-| Dashboard (Tableau Public) | [Pending] |
-| Recorded technical presentation (YouTube, unlisted) | [Pending] |
-| This repository | [Repository link] |
+| Dashboard (Tableau Public) | [Tableau Storyboard](https://public.tableau.com/views/cincinnati_time_seasonality/RainorShine) |
+| Recorded technical presentation (YouTube, unlisted) | [Technical Presentation](https://youtu.be/kJulthtO_2Q) |
+| This repository | [GitHub Repository](https://github.com/ratheei/cincinnati-weather-traffic-crashes) |
 
 ## Team
 
 | Member | What I built | Portfolio project entry |
 |---|---|---|
-| Everett Rathe | Data acquisition, web scraping, data cleaning, merging, validation, and exploratory analysis | [Pending] |
-| [Team Member 2] | [Pending] | [Pending] |
-| [Team Member 3] | [Pending] | [Pending] |
+| Everett Rathe | Led technical development and contributed to dashboard development and presentation preparation. | [Portfolio Project](https://ratheei.github.io/portfolio/#rain-or-shine) |
+| Ty Lundgren | Contributed to exploratory analysis, dashboard development, and interpretation of findings. | Pending |
+| Ethan Vukovic | Contributed to dashboard development, visualization design, and interpretation of findings. | Pending |
 
 Each member adds this project to their own portfolio site, in their own words, with a link back to this repository and the dashboard, and updates the Skills section of their portfolio and of their `business_intelligence` README with skills they used in this project.
 
@@ -26,7 +27,7 @@ How are weather conditions associated with the frequency and severity of traffic
 
 Understanding the relationship between weather and traffic accidents can help drivers, transportation officials, and local governments identify conditions associated with higher crash frequency.
 
-Rather than analyzing an existing dataset, we combined traffic crash reports, historical hourly weather observations, and daily sunrise and sunset information. This allows us to examine relationships between precipitation, temperature, daylight, crash frequency, and crash severity.
+Rather than analyzing an existing dataset, we combined traffic crash reports, historical hourly weather observations, and daily sunrise and sunset information.
 
 ## Data Sources
 

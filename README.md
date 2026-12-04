@@ -16,8 +16,8 @@ ISA 401 Final Project, Fall 2026, Team 24, Section A
 | Member | What I built | Portfolio project entry |
 |---|---|---|
 | Everett Rathe | Led technical development and contributed to dashboard development and presentation preparation. | [Portfolio Project](https://ratheei.github.io/portfolio/#rain-or-shine) |
-| Ty Lundgren | Contributed to exploratory analysis, dashboard development, and interpretation of findings. | Pending |
-| Ethan Vukovic | Contributed to dashboard development, visualization design, and interpretation of findings. | Pending |
+| Ty Lundgren | Contributed to exploratory analysis, dashboard development, and interpretation of findings. | [Portfolio Project](https://lundgrenty.github.io/Portfolio/#rain-or-shine) |
+| Ethan Vukovic | Contributed to dashboard development, visualization design, and interpretation of findings. | [Portfolio Project](https://ethanvukovic.github.io/portfolio-2/) |
 
 Each member adds this project to their own portfolio site, in their own words, with a link back to this repository and the dashboard, and updates the Skills section of their portfolio and of their `business_intelligence` README with skills they used in this project.
 
